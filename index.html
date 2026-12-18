@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ece3d2">
+<title>Dice Shake Test · Camera</title>
+<style>
+:root{--bg:#ece3d2;--card:#f4ecdd;--ink:#2b2418;--mut:#8a7d66;--acc:#d9822b;--hit:#6c5ce7;--sim:#e08a1e;--aud:#2a9d8f;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#1c1812;--card:#26211a;--ink:#efe6d4;--mut:#9c8f78;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;padding:max(12px,env(safe-area-inset-top)) 12px max(24px,env(safe-area-inset-bottom));max-width:600px;margin:auto}
+h1{font:800 21px/1 system-ui,sans-serif;margin:4px 0 2px;letter-spacing:-.5px}
+.sub{color:var(--mut);font-size:12px;margin-bottom:10px}
+.card{background:var(--card);border-radius:14px;padding:10px;margin-bottom:10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
+button{font:600 14px ui-monospace,monospace;border:0;border-radius:10px;padding:13px;background:var(--ink);color:var(--bg);flex:1;min-width:110px}
+button.alt{background:transparent;color:var(--ink);border:1.5px solid var(--ink)}
+button.go{background:var(--acc);color:#fff;font-size:16px}
+button:disabled{opacity:.4}
+select,input[type=number]{font:inherit;padding:6px;border-radius:8px;background:var(--card);color:var(--ink);border:1px solid var(--mut);width:100%}
+input[type=range]{width:100%}
+label{font-size:11px;color:var(--mut);flex:1;min-width:100px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.pane{position:relative;border-radius:8px;overflow:hidden;background:rgba(0,0,0,.08)}
+.pane canvas{width:100%;display:block}
+.tag{position:absolute;left:6px;top:4px;font-size:10px;font-weight:700;color:#fff;background:rgba(0,0,0,.45);padding:1px 6px;border-radius:5px}
+.tag2{position:absolute;left:6px;bottom:4px;font-size:10px;color:#fff;background:rgba(0,0,0,.45);padding:1px 6px;border-radius:5px}
+#lanes{width:100%;height:120px;display:block;margin-top:6px;border-radius:8px;background:rgba(0,0,0,.05)}
+.lbl{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.08em;margin:0 0 6px}
+.bars{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;align-items:end;height:90px}
+.bar{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;font-size:11px}
+.bar i{display:block;width:100%;background:var(--mut);border-radius:5px 5px 0 0;min-height:2px;opacity:.55}
+.bar.best i{background:var(--acc);opacity:1}
+.bar b{margin-top:3px;font-size:14px}
+.guess{display:flex;align-items:center;gap:14px;margin-bottom:8px}
+.guess .n{font:800 70px/1 system-ui,sans-serif;color:var(--acc)}
+.small{font-size:12px;color:var(--mut)}
+.pick{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+.pick button{min-width:0;padding:10px 0}
+.meter{height:5px;border-radius:3px;background:rgba(0,0,0,.1);overflow:hidden;margin-top:8px}
+.meter div{height:100%;width:0;background:var(--hit)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<h1>DICE SHAKE TEST</h1>
+<div class="sub">camera tracks the cup · mic hears the hits · physics guesses the face</div>
+
+<div class="card" id="setup">
+  <div class="row">
+    <label>Face up at start<select id="start"><option value="0">unknown</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
+    <label>Die type<select id="mir"><option value="0">standard</option><option value="1">mirrored</option></select></label>
+    <label>Cup width (mm)<input id="mm" type="number" value="70" min="30" max="150"></label>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <label>Camera<select id="facing"><option value="environment">back</option><option value="user">front</option></select></label>
+    <button class="go" id="cam">Start camera</button>
+  </div>
+  <p class="small" style="margin:8px 0 0">Prop the phone still, side-on to the cup. Use a cup with some texture or stick tape on it. Needs https.</p>
+</div>
+
+<div class="card" id="stage" hidden>
+  <div class="two">
+    <div class="pane"><canvas id="view" width="240" height="180"></canvas><span class="tag">REAL</span><span class="tag2" id="cap1"></span></div>
+    <div class="pane"><canvas id="sim" width="240" height="180"></canvas><span class="tag">3D SIM</span><span class="tag2" id="cap2"></span></div>
+  </div>
+  <canvas id="lanes" width="720" height="240"></canvas>
+  <div id="roirow" style="margin-top:8px"><label>Tap the cup in the video, then size the circle to the cup's width<input id="roiw" type="range" min="14" max="90" value="44"></label></div>
+  <div class="row" style="margin-top:8px"><button class="go" id="rec">● Record</button><button id="stop" hidden>■ Stop</button></div>
+  <div class="meter"><div id="lv"></div></div>
+  <p class="small" id="status" style="margin:8px 0 0">Tap the cup, set the circle, press Record, shake 3–5 s, set the cup down and stay quiet.</p>
+</div>
+
+<div class="card" id="res" hidden>
+  <div class="guess"><div class="n" id="g">–</div><div><div class="small" id="gl">guess</div><div class="small" id="conf"></div></div></div>
+  <p class="lbl">Top face · particle weights</p>
+  <div class="bars" id="bars"></div>
+  <div class="row" id="rp" style="margin-top:10px" hidden>
+    <button class="alt" id="play">▶ Replay</button>
+    <label>Speed<select id="rate"><option value="0.25" selected>0.25×</option><option value="0.5">0.5×</option><option value="1">1×</option></select></label>
+    <button class="alt" id="again">New take</button>
+  </div>
+  <input id="scrub" type="range" min="0" max="1000" value="0" style="margin-top:8px" hidden>
+</div>
+
+<div class="card" id="log" hidden>
+  <p class="lbl" id="logl">Lift the cup. What was it really?</p>
+  <div class="pick" id="pick"></div>
+  <p class="small" id="acc" style="margin:8px 0 0"></p>
+</div>
+<p class="small">Tracking is 2D (sideways and up/down only) and the cup is assumed not to tilt. Expect modest gains over chance (16.7%); the log measures your real rate.</p>
+
+<script type="text/plain" id="wsrc">
+import * as CANNON from "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/+esm";
+const FACE=[[1,0,0,1],[-1,0,0,6],[0,1,0,2],[0,-1,0,5],[0,0,1,3],[0,0,-1,4]];
+const faceVal=(i,mir)=>{const v=FACE[i][3];return mir?({2:3,3:2,5:4,4:5}[v]||v):v;};
+function rng(seed){let s=seed>>>0;return()=>{s=(s+0x6D2B79F5)>>>0;let t=s;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296;};}
+const gauss=R=>Math.sqrt(-2*Math.log(R()+1e-9))*Math.cos(6.2832*R());
+const DT=1/240;
+class Path{
+  constructor(){this.t=[];this.x=[];this.y=[];this.sx=[];this.sy=[];this.off=0;}
+  add(t,x,y){const n=this.t.length;this.t.push(t);this.x.push(x);this.y.push(y);this.sx.push(x);this.sy.push(y);
+    if(n>=2){const i=n-1;this.sx[i]=.25*this.x[i-1]+.5*this.x[i]+.25*this.x[i+1];this.sy[i]=.25*this.y[i-1]+.5*this.y[i]+.25*this.y[i+1];}}
+  tmax(){const n=this.t.length;return n?this.t[n-1]+this.off:-1e9;}
+  at(abs){const n=this.t.length;if(!n)return[0,0];const s=abs-this.off;
+    if(s<=this.t[0])return[this.sx[0],this.sy[0]];
+    if(s>=this.t[n-1])return[this.sx[n-1],this.sy[n-1]];
+    let lo=0,hi=n-1;while(hi-lo>1){const m=(lo+hi)>>1;if(this.t[m]<=s)lo=m;else hi=m;}
+    const u=(s-this.t[lo])/(this.t[hi]-this.t[lo]),i0=Math.max(0,lo-1),i3=Math.min(n-1,hi+1);
+    const cr=(a,b,c,d)=>.5*(2*b+(-a+c)*u+(2*a-5*b+4*c-d)*u*u+(-a+3*b-3*c+d)*u*u*u);
+    return[cr(this.sx[i0],this.sx[lo],this.sx[hi],this.sx[i3]),cr(this.sy[i0],this.sy[lo],this.sy[hi],this.sy[i3])];}
+}
+function mk(F,start){
+  const R=F.R,mir=F.mir,world=new CANNON.World({gravity:new CANNON.Vec3(0,-9.82,0)});
+  const fr=.2+R()*.3,rs=.2+R()*.3;
+  world.defaultContactMaterial.friction=fr;world.defaultContactMaterial.restitution=rs;
+  const cup=new CANNON.Body({mass:0,type:CANNON.Body.KINEMATIC}),r=.035,h=.07,half=.016,th=.004;
+  cup.addShape(new CANNON.Box(new CANNON.Vec3(.05,.004,.05)),new CANNON.Vec3(0,-.004,0));
+  cup.addShape(new CANNON.Box(new CANNON.Vec3(.05,.004,.05)),new CANNON.Vec3(0,h+.004,0));
+  for(let k=0;k<8;k++){const a=k*Math.PI/4,q=new CANNON.Quaternion();q.setFromAxisAngle(new CANNON.Vec3(0,1,0),-a-Math.PI/2);
+    cup.addShape(new CANNON.Box(new CANNON.Vec3(half,h/2,th)),new CANNON.Vec3((r+th)*Math.cos(a),h/2,(r+th)*Math.sin(a)),q);}
+  const c0=F.path.at(F.t0-.5);cup.position.set(c0[0],c0[1],0);world.addBody(cup);
+  const die=new CANNON.Body({mass:.006,shape:new CANNON.Box(new CANNON.Vec3(.008,.008,.008)),linearDamping:.02,angularDamping:.05});
+  die.position.set(c0[0]+(R()-.5)*.03,c0[1]+.0085,(R()-.5)*.03);
+  if(start){
+    const i=FACE.findIndex((_,j)=>faceVal(j,mir)===start),a=FACE[i];
+    const q1=new CANNON.Quaternion();q1.setFromVectors(new CANNON.Vec3(a[0],a[1],a[2]),new CANNON.Vec3(0,1,0));
+    const q2=new CANNON.Quaternion();q2.setFromAxisAngle(new CANNON.Vec3(0,1,0),R()*6.2832);
+    die.quaternion.copy(q2.mult(q1));
+  }else die.quaternion.setFromEuler(R()*6.28,R()*6.28,R()*6.28);
+  world.addBody(die);
+  const p={world,cup,die,t:-.5,contacts:[],w:1/F.N,hist:[],fr,rs,steps:0};
+  die.addEventListener("collide",e=>{if(Math.abs(e.contact.getImpactVelocityAlongNormal())>.08)p.contacts.push(p.t);});
+  return p;
+}
+function advance(F,p,target){
+  const cp=p.cup.position,d=p.die.position,q=p.die.quaternion;
+  while(p.t<target-1e-9){
+    const a=F.path.at(F.t0+p.t+DT);
+    p.cup.velocity.set((a[0]-cp.x)/DT,(a[1]-cp.y)/DT,0);
+    p.t+=DT;p.world.step(DT);
+    if((++p.steps&3)===0)p.hist.push([p.t,cp.x,cp.y,d.x,d.y,d.z,q.x,q.y,q.z,q.w]);
+  }
+}
+const snap=p=>({cp:p.cup.position.clone(),dp:p.die.position.clone(),dq:p.die.quaternion.clone(),dv:p.die.velocity.clone(),dw:p.die.angularVelocity.clone(),t:p.t,c:p.contacts.slice(),h:p.hist,fr:p.fr,rs:p.rs,st:p.steps});
+function restore(p,s,R,N){
+  p.cup.position.copy(s.cp);p.die.position.copy(s.dp);p.die.quaternion.copy(s.dq);
+  p.die.velocity.set(s.dv.x+gauss(R)*.04,s.dv.y+gauss(R)*.04,s.dv.z+gauss(R)*.04);
+  p.die.angularVelocity.set(s.dw.x+gauss(R),s.dw.y+gauss(R),s.dw.z+gauss(R));
+  p.t=s.t;p.contacts=s.c.slice();p.hist=s.h.slice();p.fr=s.fr;p.rs=s.rs;p.steps=s.st;
+  p.world.defaultContactMaterial.friction=s.fr;p.world.defaultContactMaterial.restitution=s.rs;p.w=1/N;
+}
+function topFace(die,mir){let best=-9,face=1;
+  FACE.forEach(([x,y,z],i)=>{const w=die.quaternion.vmult(new CANNON.Vec3(x,y,z)).y;if(w>best){best=w;face=faceVal(i,mir);}});return face;}
+class Filter{
+  constructor(path,t0,o){this.path=path;this.t0=t0;this.R=rng(o.seed);this.mir=o.mir;this.N=o.N;this.prev=-1;this.hits=[];this.ll=0;this.resamples=0;this.last=0;
+    this.P=[];for(let i=0;i<o.N;i++)this.P.push(mk(this,o.start));}
+  feed(h){
+    const {P,R,N}=this;this.hits.push(h);this.last=h;
+    for(const p of P){
+      advance(this,p,h+.04);
+      let d=.04;for(const c of p.contacts){const x=Math.abs(c-h);if(x<d)d=x;}
+      let like=Math.exp(-.5*(d/.012)**2)+.02,extra=0;const lo=this.prev<0?-.5:this.prev+.03;
+      for(const c of p.contacts)if(c>lo&&c<h-.03&&!this.hits.some(q=>Math.abs(q-c)<.03))extra++;
+      p.w*=like*Math.pow(.7,Math.min(4,extra));
+    }
+    const S=P.reduce((s,p)=>s+p.w,0)||1e-300;this.ll+=Math.log(S);P.forEach(p=>p.w/=S);
+    if(1/P.reduce((s,p)=>s+p.w*p.w,0)<N/2){
+      const sn=P.map(snap),ws=P.map(p=>p.w),u=R()/N;let cum=0,j=0;
+      for(let k=0;k<N;k++){const tg=u+k/N;while(cum+ws[j]<tg&&j<N-1){cum+=ws[j];j++;}restore(P[k],sn[j],R,N);}
+      this.resamples++;
+    }
+    this.prev=h;
+  }
+  settle(sec){for(const p of this.P)advance(this,p,this.last+sec);}
+  read(){const f=[0,0,0,0,0,0,0];let best=this.P[0];
+    for(const p of this.P){f[topFace(p.die,this.mir)]+=p.w;if(p.w>best.w)best=p;}
+    const tot=f.reduce((s,v)=>s+v,0)||1;return{f:f.map(v=>v/tot),best};}
+}
+let path=new Path(),F=null,t0=null,queue=[],allHits=[],opts={start:0,mir:false};
+onmessage=e=>{const m=e.data;
+  if(m.type==="init"){path=new Path();F=null;t0=null;queue=[];allHits=[];opts=m;}
+  else if(m.type==="frame"){path.add(m.t,m.x,m.y);pump(false);}
+  else if(m.type==="hit"){if(t0===null)t0=m.t;allHits.push(m.t-t0);queue.push(m.t-t0);pump(false);}
+  else if(m.type==="finish"){finish();}
+};
+function pump(final){
+  if(t0===null)return;
+  while(queue.length){
+    const h=queue[0];if(!final&&path.tmax()<t0+h+.06)break;
+    if(!F){path.off=0;F=new Filter(path,t0,{N:100,start:opts.start,mir:opts.mir,seed:11});}
+    F.feed(queue.shift());report();
+  }
+}
+function report(){
+  const r=F.read(),e=r.best.hist.length?r.best.hist[r.best.hist.length-1]:null;
+  postMessage({type:"state",faces:r.f,nh:F.hits.length,e,contacts:r.best.contacts,sp:r.best.die.velocity.length()});
+}
+function run(off,N,seed,settle){path.off=off;const G=new Filter(path,t0,{N,start:opts.start,mir:opts.mir,seed});for(const h of allHits)G.feed(h);G.settle(settle);return G;}
+function finish(){
+  if(allHits.length<5){postMessage({type:"final",error:"Only "+allHits.length+" hits heard. Record louder or closer."});return;}
+  postMessage({type:"status",msg:"Syncing audio with video…"});
+  const scores=[];let best=0,bl=-1e18;
+  const tryOff=o=>{const G=run(o,36,7,.2);scores.push([o,G.ll]);if(G.ll>bl){bl=G.ll;best=o;}};
+  for(const o of [-.12,-.08,-.04,0,.04,.08,.12])tryOff(o);
+  const c=best;tryOff(c-.02);tryOff(c+.02);
+  postMessage({type:"status",msg:"Final run with "+Math.round(best*1000)+" ms sync…"});
+  const G=run(best,160,3,1.2),r=G.read();
+  let g=1;for(let k=1;k<=6;k++)if(r.f[k]>r.f[g])g=k;
+  postMessage({type:"final",faces:r.f,guess:g,hist:r.best.hist,contacts:r.best.contacts,off:best,ll:G.ll,res:G.resamples,scores});
+}
+</script>
+
+<script type="module">
+const $=id=>document.getElementById(id);
+const css=getComputedStyle(document.documentElement),col=n=>css.getPropertyValue(n).trim();
+const tick=()=>new Promise(r=>setTimeout(r,0));
+
+// ---------- state ----------
+let ac=null,stream=null,video=null,node=null,worker=null;
+let mode="idle",recording=false,REC=null,RES=null,LIVE=null,facing="environment";
+const TW=160;let TH=120,VW=240,VH=180;
+const tcan=document.createElement("canvas"),tctx=tcan.getContext("2d",{willReadFrequently:true});
+const vcan=$("view"),vctx=vcan.getContext("2d",{willReadFrequently:true});
+let G=null,roi={x:80,y:60,w:44},TRK=null,lastWall=0,recStart=0;
+const VLAT=.05;
+
+// ---------- tracker (template matching, 160 px wide gray) ----------
+function trkInit(gray,W,H,cx,cy,w){
+  const half=Math.max(6,w>>1),tw=half*2,tpl=new Float32Array(tw*tw);
+  const x0=Math.min(W-tw,Math.max(0,Math.round(cx)-half)),y0=Math.min(H-tw,Math.max(0,Math.round(cy)-half));
+  for(let v=0;v<tw;v++)for(let u=0;u<tw;u++)tpl[v*tw+u]=gray[(y0+v)*W+x0+u];
+  return{W,H,half,tw,tpl,x:x0+half,y:y0+half,vx:0,vy:0};
+}
+function ssd(T,g,cx,cy){
+  const {W,H,half,tw,tpl}=T,x0=cx-half,y0=cy-half;
+  if(x0<0||y0<0||x0+tw>W||y0+tw>H)return Infinity;
+  let s=0;for(let v=0;v<tw;v+=2){const row=(y0+v)*W+x0,tr=v*tw;for(let u=0;u<tw;u+=2){const d=g[row+u]-tpl[tr+u];s+=d*d;}}
+  return s;
+}
+function trkStep(T,g){
+  const px=Math.round(T.x+T.vx),py=Math.round(T.y+T.vy),r=Math.min(30,Math.round(10+1.5*Math.hypot(T.vx,T.vy)));
+  let best=Infinity,bx=px,by=py;
+  for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){const s=ssd(T,g,px+dx,py+dy);if(s<best){best=s;bx=px+dx;by=py+dy;}}
+  if(!isFinite(best))return T;
+  let sx=bx,sy=by;
+  const c=best,l=ssd(T,g,bx-1,by),rr=ssd(T,g,bx+1,by),u=ssd(T,g,bx,by-1),d=ssd(T,g,bx,by+1);
+  if(isFinite(l)&&isFinite(rr)){const den=l-2*c+rr;if(den>1e-6)sx=bx+Math.max(-.5,Math.min(.5,(l-rr)/(2*den)));}
+  if(isFinite(u)&&isFinite(d)){const den=u-2*c+d;if(den>1e-6)sy=by+Math.max(-.5,Math.min(.5,(u-d)/(2*den)));}
+  T.vx=.7*(sx-T.x)+.3*T.vx;T.vy=.7*(sy-T.y)+.3*T.vy;T.x=sx;T.y=sy;
+  const {W,half,tw,tpl}=T,x0=bx-half,y0=by-half;
+  for(let v=0;v<tw;v++)for(let w=0;w<tw;w++)tpl[v*tw+w]=.96*tpl[v*tw+w]+.04*g[(y0+v)*W+x0+w];
+  T.q=best/(tw*tw/4);return T;
+}
+window.__trk={trkInit,trkStep};
+
+// ---------- camera + audio ----------
+const WORKLET=`class D extends AudioWorkletProcessor{constructor(){super();this.prev=0;this.env=0;this.floor=.002;this.last=-1;this.armed=true;this.fr=0}
+process(inp){const x=inp[0]&&inp[0][0];if(!x)return true;let mx=0;
+for(let i=0;i<x.length;i++){const d=Math.abs(x[i]-this.prev);this.prev=x[i];this.env+=(d-this.env)*.03;if(this.env>mx)mx=this.env;
+const thr=Math.max(this.floor*8,.008),t=currentTime+i/sampleRate;
+if(this.armed&&this.env>thr&&t-this.last>.008){this.last=t;this.armed=false;this.port.postMessage({h:t});}
+else if(!this.armed&&this.env<thr*.5)this.armed=true;
+if(this.env<thr)this.floor+=(this.env-this.floor)*.0005;}
+if(++this.fr%6==0)this.port.postMessage({lv:mx,t:currentTime});return true;}}
+registerProcessor('det',D);`;
+async function startCamera(){
+  try{
+    facing=$("facing").value;
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing},width:{ideal:640},height:{ideal:480},frameRate:{ideal:60}},audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    video=document.createElement("video");video.playsInline=true;video.muted=true;video.srcObject=stream;await video.play();
+    const ar=video.videoHeight/video.videoWidth;TH=Math.round(TW*ar);VH=Math.round(VW*ar);
+    tcan.width=TW;tcan.height=TH;vcan.width=VW;vcan.height=VH;$("sim").width=VW;$("sim").height=VH;
+    ac=new (window.AudioContext||window.webkitAudioContext)();await ac.resume();
+    await ac.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET],{type:"application/javascript"})));
+    node=new AudioWorkletNode(ac,"det");
+    node.port.onmessage=onAudio;
+    ac.createMediaStreamSource(stream).connect(node);
+    $("setup").hidden=true;$("stage").hidden=false;mode="preview";
+    if("requestVideoFrameCallback" in video)video.requestVideoFrameCallback(onFrame);else requestAnimationFrame(onFrame);
+    requestAnimationFrame(uiLoop);drawSimPane(null,null,0);drawLanes(0,-1,1,[]);
+  }catch(err){$("cam").textContent="Retry camera";
+    alert("Couldn't open camera/microphone ("+(err&&err.name||"error")+"). It needs https and permission.");}
+}
+function onAudio(e){
+  const m=e.data;
+  if(m.lv!==undefined){$("lv").style.width=Math.min(100,m.lv*2500)+"%";if(recording)REC.env.push([m.t,m.lv]);return;}
+  if(!recording)return;
+  if(REC.t0===null)REC.t0=m.h;REC.hits.push(m.h);lastWall=performance.now();
+  worker.postMessage({type:"hit",t:m.h});
+}
+let lastFrameStamp=-1;
+function onFrame(){
+  if(video.readyState>=2){
+    tctx.drawImage(video,0,0,TW,TH);
+    if(mode==="preview"||mode==="record"){
+      vctx.drawImage(video,0,0,VW,VH);
+      const d=tctx.getImageData(0,0,TW,TH).data,n=TW*TH;
+      if(!G||G.length!==n)G=new Float32Array(n);
+      for(let i=0,j=0;i<n;i++,j+=4)G[i]=.3*d[j]+.59*d[j+1]+.11*d[j+2];
+      if(mode==="record"&&TRK){
+        trkStep(TRK,G);
+        const ta=ac.currentTime-VLAT,m=REC.m,x=(TRK.x-REC.px0)*m,y=-(TRK.y-REC.py0)*m;
+        REC.frames.push({ta,img:vctx.getImageData(0,0,VW,VH),px:TRK.x,py:TRK.y});
+        if(REC.frames.length>420)REC.frames.shift();
+        REC.trail.push([TRK.x,TRK.y]);
+        worker.postMessage({type:"frame",t:ta,x,y});
+      }
+      drawOverlay();
+    }
+  }
+  if("requestVideoFrameCallback" in video)video.requestVideoFrameCallback(onFrame);else requestAnimationFrame(onFrame);
+}
+function drawOverlay(){
+  const k=VW/TW;vctx.lineWidth=2;
+  if(mode==="preview"){
+    vctx.strokeStyle="#ffd34d";vctx.beginPath();vctx.arc(roi.x*k,roi.y*k,roi.w/2*k,0,6.283);vctx.stroke();
+    $("cap1").textContent="tap the cup";
+  }else if(TRK){
+    vctx.strokeStyle="rgba(255,211,77,.8)";vctx.beginPath();REC.trail.slice(-45).forEach(([x,y],i)=>i?vctx.lineTo(x*k,y*k):vctx.moveTo(x*k,y*k));vctx.stroke();
+    vctx.strokeStyle="#ffd34d";vctx.beginPath();vctx.arc(TRK.x*k,TRK.y*k,TRK.half*k,0,6.283);vctx.stroke();
+    $("cap1").textContent="cup rim tracking · frame "+REC.frames.length;
+  }
+}
+vcan.addEventListener("pointerdown",e=>{
+  if(mode!=="preview")return;const r=vcan.getBoundingClientRect();
+  roi.x=(e.clientX-r.left)/r.width*TW;roi.y=(e.clientY-r.top)/r.height*TH;
+});
+$("roiw").oninput=e=>{roi.w=+e.target.value;};
+
+// ---------- record flow ----------
+function startRec(){
+  if(!G)return;
+  TRK=trkInit(G,TW,TH,roi.x,roi.y,roi.w);
+  const mm=Math.max(30,+$("mm").value||70),m=(mm/1000)/(TRK.half*2);
+  REC={frames:[],hits:[],env:[],t0:null,m,px0:TRK.x,py0:TRK.y,trail:[],start:+$("start").value,mir:$("mir").value==="1"};
+  RES=null;LIVE=null;
+  if(worker)worker.terminate();
+  worker=new Worker(URL.createObjectURL(new Blob([$("wsrc").textContent],{type:"application/javascript"})),{type:"module"});
+  worker.onerror=e=>{$("status").textContent="Physics worker failed to load (needs internet for cannon-es): "+(e.message||"error");};
+  worker.onmessage=onWorker;
+  worker.postMessage({type:"init",start:REC.start,mir:REC.mir});
+  recording=true;mode="record";lastWall=performance.now();recStart=performance.now();
+  $("rec").hidden=true;$("stop").hidden=false;$("roirow").hidden=true;$("res").hidden=true;$("log").hidden=true;
+  $("status").textContent="Recording… shake the cup gently, set it down, stay quiet.";
+  setTimeout(watchdog,200);
+}
+function watchdog(){
+  if(!recording)return;
+  const now=performance.now();
+  if((REC.hits.length>=5&&now-lastWall>1200)||now-recStart>14000)stopRec();else setTimeout(watchdog,200);
+}
+function stopRec(){
+  if(!recording)return;recording=false;mode="wait";
+  $("stop").hidden=true;$("status").textContent="Processing…";
+  worker.postMessage({type:"finish"});
+}
+function onWorker(e){
+  const m=e.data;
+  if(m.type==="state"){LIVE=m;renderBars(m.faces,false);$("cap2").textContent="die · v "+m.sp.toFixed(2)+" m/s";
+    $("res").hidden=false;$("gl").textContent="provisional · current top face";$("conf").textContent=m.nh+" hits processed";}
+  else if(m.type==="status"){$("status").textContent=m.msg;}
+  else if(m.type==="final"){
+    if(m.error){$("status").textContent=m.error;resetUI();return;}
+    m.endRel=m.hist.length?m.hist[m.hist.length-1][0]:1;RES=m;mode="replay";
+    $("res").hidden=false;$("g").textContent=m.guess;$("gl").textContent="final guess";
+    const sh=m.faces[m.guess];
+    $("conf").textContent=Math.round(sh*100)+"% weight · sync "+Math.round(m.off*1000)+" ms"+(sh<.25?" · near coin flip":"");
+    renderBars(m.faces,true);
+    $("rp").hidden=false;$("scrub").hidden=false;$("log").hidden=false;$("logl").textContent="Lift the cup. What was it really?";
+    lastGuess=m.guess;showAcc();
+    $("status").textContent="Done. Replay below, or tap New take.";
+    playing=true;playA=null;
+  }
+}
+function resetUI(){mode="preview";$("rec").hidden=false;$("stop").hidden=true;$("roirow").hidden=false;$("rp").hidden=true;$("scrub").hidden=true;}
+function renderBars(f,final){
+  let g=1;for(let k=1;k<=6;k++)if(f[k]>f[g])g=k;
+  if(!final)$("g").textContent=g;
+  $("bars").innerHTML="";
+  for(let k=1;k<=6;k++)$("bars").insertAdjacentHTML("beforeend",`<div class="bar ${k===g?"best":""}"><i style="height:${Math.max(2,f[k]*260)}%"></i><b>${k}</b><span>${Math.round(f[k]*100)}%</span></div>`);
+}
+
+// ---------- drawing ----------
+function qrot(q,v){const [x,y,z,w]=q,[vx,vy,vz]=v;
+  const tx=2*(y*vz-z*vy),ty=2*(z*vx-x*vz),tz=2*(x*vy-y*vx);
+  return[vx+w*tx+(y*tz-z*ty),vy+w*ty+(z*tx-x*tz),vz+w*tz+(x*ty-y*tx)];}
+const CUBE=[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
+const EDGES=[[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+function drawSimPane(e,trail,sp){
+  const c=$("sim"),g=c.getContext("2d"),W=c.width,H=c.height;g.clearRect(0,0,W,H);
+  const Fz=2.4*W,P=(x,y,z)=>{const Y=y-.035,cp=.93,sn=.37,y2=Y*cp-z*sn,z2=Y*sn+z*cp,d=.28-z2,s=Fz/d;return[W/2+x*s,H/2-y2*s];};
+  const cx=e?e[1]:0,cy=e?e[2]:0,ink=col("--ink"),mut=col("--mut");
+  g.lineWidth=1;g.strokeStyle=mut;
+  const ring=y=>{g.beginPath();for(let k=0;k<=8;k++){const a=(k%8)*Math.PI/4+Math.PI/8,p=P(cx+.035*Math.cos(a),cy+y,.035*Math.sin(a));k?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]);}g.stroke();};
+  ring(0);ring(.07);
+  for(let k=0;k<8;k++){const a=k*Math.PI/4+Math.PI/8,p0=P(cx+.035*Math.cos(a),cy,.035*Math.sin(a)),p1=P(cx+.035*Math.cos(a),cy+.07,.035*Math.sin(a));g.beginPath();g.moveTo(p0[0],p0[1]);g.lineTo(p1[0],p1[1]);g.stroke();}
+  if(trail&&trail.length>1){g.strokeStyle=col("--sim");g.lineWidth=1.5;g.beginPath();trail.forEach(([x,y],i)=>{const p=P(x,y+.035,0);i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]);});g.stroke();}
+  if(e){
+    const q=[e[6],e[7],e[8],e[9]],pos=[e[3],e[4],e[5]];
+    const pts=CUBE.map(v=>{const r=qrot(q,[v[0]*.008,v[1]*.008,v[2]*.008]);return P(pos[0]+r[0],pos[1]+r[1],pos[2]+r[2]);});
+    g.strokeStyle=ink;g.lineWidth=2;g.beginPath();EDGES.forEach(([a,b])=>{g.moveTo(pts[a][0],pts[a][1]);g.lineTo(pts[b][0],pts[b][1]);});g.stroke();
+  }
+}
+function drawLanes(a,lo,hi,contactsAbs){
+  const c=$("lanes"),g=c.getContext("2d"),W=c.width,H=c.height;g.clearRect(0,0,W,H);
+  g.font="16px monospace";g.fillStyle=col("--mut");
+  if(!REC)return;
+  const X=t=>W*(t-lo)/(hi-lo);
+  g.fillText("REAL AUDIO",4,16);g.fillText("DETECTED HITS",4,100);g.fillText("SIM CONTACTS",4,176);
+  g.strokeStyle="rgba(128,128,128,.25)";[84,160,236].forEach(y=>{g.beginPath();g.moveTo(0,y);g.lineTo(W,y);g.stroke();});
+  let mx=1e-9;REC.env.forEach(([t,v])=>{if(v>mx)mx=v;});
+  g.strokeStyle=col("--aud");g.lineWidth=1.5;
+  REC.env.forEach(([t,v])=>{if(t<lo||t>hi)return;const h=Math.min(1,v/mx)*30,x=X(t);g.beginPath();g.moveTo(x,50-h);g.lineTo(x,50+h);g.stroke();});
+  g.strokeStyle=col("--hit");g.lineWidth=2;
+  REC.hits.forEach(t=>{if(t<lo||t>hi)return;const x=X(t);g.beginPath();g.moveTo(x,106);g.lineTo(x,154);g.stroke();});
+  g.strokeStyle=col("--sim");
+  contactsAbs.forEach(t=>{if(t<lo||t>hi)return;const x=X(t);g.beginPath();g.moveTo(x,182);g.lineTo(x,230);g.stroke();});
+  g.strokeStyle=col("--ink");g.lineWidth=1.5;const xa=X(a);g.beginPath();g.moveTo(xa,0);g.lineTo(xa,H);g.stroke();
+}
+
+// ---------- replay + ui loop ----------
+let playing=false,playA=null,lastTs=0;
+function frameAt(a,off){const f=REC.frames;let best=0;for(let i=0;i<f.length;i++){if(f[i].ta+off<=a)best=i;else break;}return best;}
+function drawReplay(a){
+  const off=RES.off,t0=REC.t0,s=a-t0,h=RES.hist;
+  const fi=frameAt(a,off),fr=REC.frames[fi];
+  if(fr){vctx.putImageData(fr.img,0,0);const k=VW/TW;vctx.strokeStyle="#ffd34d";vctx.lineWidth=2;
+    vctx.beginPath();vctx.arc(fr.px*k,fr.py*k,TRK.half*k,0,6.283);vctx.stroke();
+    vctx.beginPath();for(let i=Math.max(0,fi-30);i<=fi;i++){const p=REC.frames[i];i>Math.max(0,fi-30)?vctx.lineTo(p.px*k,p.py*k):vctx.moveTo(p.px*k,p.py*k);}vctx.stroke();
+    $("cap1").textContent="frame "+(fi+1)+" / "+REC.frames.length;}
+  let lo=0,hi=h.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(h[m][0]<=s)lo=m;else hi=m;}
+  const e=h[Math.max(0,Math.min(h.length-1,lo))],prev=h[Math.max(0,lo-1)];
+  const sp=prev&&e!==prev?Math.hypot(e[3]-prev[3],e[4]-prev[4],e[5]-prev[5])/Math.max(1e-6,e[0]-prev[0]):0;
+  const trail=h.slice(0,lo+1).filter((_,i)=>i%2===0).map(r=>[r[1],r[2]]);
+  drawSimPane(e,trail,sp);$("cap2").textContent="die · v "+sp.toFixed(2)+" m/s";
+  drawLanes(a,t0-.5,t0+RES.endRel,RES.contacts.map(c=>c+t0));
+}
+function uiLoop(ts){
+  const dt=(ts-lastTs)/1000;lastTs=ts;
+  if(mode==="replay"&&RES){
+    const rate=+$("rate").value,A0=REC.t0-.5,A1=REC.t0+RES.endRel;
+    if(playA===null)playA=A0;
+    if(playing){playA+=dt*rate;if(playA>A1){playA=A1;playing=false;}}
+    $("play").textContent=playing?"❚❚ Pause":"▶ Replay";
+    $("scrub").value=Math.round((playA-A0)/(A1-A0)*1000);
+    drawReplay(playA);
+  }else if(mode==="record"){
+    const t0=REC.t0,a=ac.currentTime,b=t0===null?a:t0;
+    if(LIVE)drawSimPane(LIVE.e,null,LIVE.sp);
+    drawLanes(a,b-.5,b+Math.max(3,a-b+.3),LIVE&&t0!==null?LIVE.contacts.map(c=>c+t0):[]);
+  }
+  requestAnimationFrame(uiLoop);
+}
+$("play").onclick=()=>{if(!RES)return;if(!playing&&playA>=REC.t0+RES.endRel-.01)playA=REC.t0-.5;playing=!playing;};
+$("scrub").oninput=e=>{if(!RES)return;const A0=REC.t0-.5,A1=REC.t0+RES.endRel;playA=A0+(+e.target.value/1000)*(A1-A0);playing=false;};
+$("again").onclick=()=>{mode="preview";RES=null;LIVE=null;REC=null;TRK=null;$("res").hidden=true;$("log").hidden=true;resetUI();$("status").textContent="Tap the cup, set the circle, press Record.";drawSimPane(null,null,0);drawLanes(0,-1,1,[]);};
+$("cam").onclick=startCamera;$("rec").onclick=startRec;$("stop").onclick=stopRec;
+
+// ---------- accuracy log ----------
+let lastGuess=null;
+const load=()=>{try{return JSON.parse(localStorage.getItem("dice-log")||"[]");}catch(e){return[];}};
+const save=v=>{try{localStorage.setItem("dice-log",JSON.stringify(v));}catch(e){}};
+let mem=load();
+function showAcc(){const n=mem.length,ok=mem.filter(r=>r.guess===r.actual).length;
+  $("acc").textContent=n?`Your record: ${ok}/${n} correct (${(ok/n*100).toFixed(0)}%) · chance is 16.7%`:"No trials logged yet.";}
+for(let k=1;k<=6;k++){const b=document.createElement("button");b.textContent=k;b.className="alt";
+  b.onclick=()=>{if(lastGuess===null)return;mem.push({guess:lastGuess,actual:k});save(mem);lastGuess=null;showAcc();$("logl").textContent="Logged. Go again whenever.";};
+  $("pick").appendChild(b);}
+showAcc();
+</script>
+</body>
+</html>
